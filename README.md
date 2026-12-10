@@ -16,7 +16,70 @@ all the frames arrive as **one contact-sheet image** instead of 16 separate ones
 
 No more screen-recording, downloading, and dragging files around.
 
-**[See what a session looks like → DEMO.md](DEMO.md)**
+**[⬇ Download for Claude Desktop](https://github.com/Ax3l150/saved-to-claude/releases/latest/download/saved-to-claude.mcpb)**,
+then drag it onto the Claude window ([details](#install)).
+
+## Demo
+
+```mermaid
+flowchart LR
+    A["📱 Save video<br/>→ collection 'claude'"] --> B["💬 'check my claude collection'"]
+    B --> C["digest: transcripts,<br/>captions, comments, links"]
+    C --> D{"Visuals<br/>matter?"}
+    D -- no --> F["Claude answers"]
+    D -- yes --> E["get_video:<br/>1 contact sheet"]
+    E --> F
+```
+
+**1. On your phone:** tap *Save → `claude`* on any TikTok or Reel. That's all you do there.
+
+**2. In Claude, once:**
+
+> **You:** set up saved-to-claude
+>
+> **Claude:** Which apps do you save videos in: TikTok, Instagram, or both? *(It opens a login window
+> and asks for your collection links. About 2 minutes.)*
+
+**3. Every day after:**
+
+> **You:** check my claude collection and tell me what's worth my time
+>
+> **Claude:** You have 21 new videos. The three worth your time:
+> 1. **@example.creator's editing tools.** The one that turns long videos into shorts is open source;
+>    the creator posted the GitHub link in a reply, so you don't need to comment "tools".
+> 2. …
+
+**What Claude receives for each video** (text first; frames only when it needs them):
+
+```markdown
+# Tiktok video by @example.creator
+Link: https://www.tiktok.com/@example.creator/video/7700000000000000000
+Duration: 00:42  |  Language: en  |  Likes: 18200  |  Views: 240000
+
+## Caption
+3 free tools that replaced my video editor 🤯 comment "tools" and I'll send the list
+
+## Transcript
+[00:00] I stopped paying for a video editor, and here are the three free tools I use instead.
+[00:31] And number three, the best one, turns one long video into ten shorts.
+
+## Heads-up
+The creator asks viewers to comment "tools" to receive the resource, so it is most likely sent by DM…
+
+## Links found (caption + comments)
+- https://github.com/example/short-maker
+
+## Top comments
+- @example.creator (CREATOR) replying to @viewer1 [212 likes]: the third one is github.com/example/short-maker
+```
+
+When Claude needs to *see* a video, it gets **one contact-sheet image** with all its frames tiled
+(one every few seconds), not 16 separate images.
+
+*Example creators and videos are made up; the output format is exactly what the tool returns.*
+**[Full walkthrough → DEMO.md](DEMO.md)**
+
+## How it works
 
 ```
 Phone: Save video → collection "claude"
