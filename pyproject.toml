@@ -4,11 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "saved-to-claude"
-version = "0.2.0"
+version = "0.2.1"
 description = "MCP server: save TikTok / Instagram videos to a 'claude' collection, then open them in a Claude session as frames + transcript."
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 keywords = ["mcp", "claude", "tiktok", "instagram", "yt-dlp", "whisper"]
 classifiers = [
   "Programming Language :: Python :: 3",

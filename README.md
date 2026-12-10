@@ -36,17 +36,27 @@ Claude  ──MCP──►  saved-to-claude (runs on your computer)
 
 ## Install
 
-You need **Python 3.10+** and [uv](https://docs.astral.sh/uv/) (or pip).
+### Claude Desktop: one click (recommended)
+
+1. Download **`saved-to-claude.mcpb`** from the
+   [latest release](https://github.com/Ax3l150/saved-to-claude/releases/latest).
+2. **Drag the file onto the Claude Desktop window** and click **Install**. You can leave the fields empty.
+   Don't double-click it: Windows may open it in Notepad, which shows it as random characters.
+3. Open a new chat and say **"set up saved-to-claude"**.
+
+No Python, terminal, or config file needed. The first start takes a minute or two while it sets itself up.
 
 ### Claude Code
+
+You need [uv](https://docs.astral.sh/uv/).
 
 ```bash
 claude mcp add saved-to-claude -- uvx --from git+https://github.com/Ax3l150/saved-to-claude saved-to-claude
 ```
 
-### Claude Desktop
+### Claude Desktop, manual config (if you prefer not to use the extension)
 
-Settings → Developer → Edit config, and add:
+You need [uv](https://docs.astral.sh/uv/). Settings → Developer → Edit config, and add:
 
 ```json
 {
@@ -63,7 +73,11 @@ Restart Claude Desktop.
 
 ## Setup (once, about 2 minutes)
 
-Just tell Claude **"set up saved-to-claude"**. It will walk you through it. Or do it by hand:
+Just tell Claude **"set up saved-to-claude"**. It asks which apps you use, opens the login window,
+and asks for your collection links. Everything is stored on your own computer, in `~/.saved-to-claude/`,
+so each person's install uses only their own accounts.
+
+Or do it by hand:
 
 1. **Create the collection.** Name it `claude`.
    - *TikTok app:* Profile → Favorites (bookmark icon) → Collections → **+** → `claude`.
@@ -78,7 +92,8 @@ Just tell Claude **"set up saved-to-claude"**. It will walk you through it. Or d
    uvx --from git+https://github.com/Ax3l150/saved-to-claude saved-to-claude login
    ```
    A browser window opens (the Edge or Chrome you already have). Log in to TikTok and/or Instagram
-   as usual. The tool keeps **only those two sites' cookies**, in `~/.saved-to-claude/cookies.txt`.
+   as usual, and the window closes by itself once you're in. The tool keeps **only those two sites'
+   cookies**, in `~/.saved-to-claude/cookies.txt`.
    Your password goes to the real site and never passes through this tool.
 
    *Already use Firefox?* `saved-to-claude set-cookies firefox` reads its cookies directly.
@@ -168,7 +183,8 @@ look at them. It is meant for **personal study and analysis**.
 - [ ] Photo carousels and TikTok photo posts
 - [ ] `search_videos` across everything already processed
 - [ ] Per-collection instructions (`claude-recipes` → recipe card)
-- [ ] One-click Claude Desktop extension (.mcpb), plus a demo GIF in this README
+- [x] One-click Claude Desktop extension (.mcpb) and guided setup (v0.2.1)
+- [ ] Demo GIF in this README
 - [ ] Facebook saved collections
 - [ ] Optionally un-save a video from the collection once processed
 - [ ] Scene-change frame selection, instead of a fixed interval

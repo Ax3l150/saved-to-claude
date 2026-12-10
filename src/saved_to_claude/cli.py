@@ -57,6 +57,9 @@ def main() -> None:
             path = login(plats)
         except (RuntimeError, TimeoutError) as exc:
             sys.exit(f"Login failed: {exc}")
+        finally:
+            (cfgmod.data_dir() / "login.pid").unlink(missing_ok=True)
+        cfg = cfgmod.load()  # re-read: the user may have changed settings meanwhile
         cfg.cookies_file, cfg.cookies_browser = str(path), None
         cfgmod.save(cfg)
         print(f"Saved login cookies to {path}")

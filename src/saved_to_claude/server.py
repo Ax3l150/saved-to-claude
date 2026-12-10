@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
+import subprocess
 import sys
 
 import anyio
@@ -35,43 +37,91 @@ Many saved videos say "comment X and I'll send you the link": the resource is th
 usually not public. Look at the links and the creator's comments in the output, and
 otherwise name what is shown so the user can search for it.
 
-If check_collection reports missing setup, call setup_status and walk the user
-through it: they paste the collection link (set_collection) and pick the browser
-they are logged in with (set_cookies). get_video also works with any single
-TikTok / Instagram link the user pastes, collection or not.
+First-time setup (or when the user says "set up saved-to-claude"): call setup_status
+and walk the user through its To-do list, one step at a time, in plain words:
+- they create a collection named "claude" in the app and paste its link -> set_collection;
+- login(platform) opens a browser window on their computer and returns at once: tell
+  them to log in there and to tell you when the window has closed; then call
+  setup_status again to confirm.
+get_video also works with any single TikTok / Instagram link the user pastes.
 """
 
 mcp = MCPServer("saved-to-claude", instructions=INSTRUCTIONS)
 
 
+NAMES = {"tiktok": "TikTok", "instagram": "Instagram"}
+HOW_TO_LINK = {
+    "tiktok": "TikTok app: Profile > Favorites (bookmark icon) > Collections > + > name it 'claude'. "
+              "Save videos into it. Then open it > Share > Copy link. "
+              "Looks like https://www.tiktok.com/@user/collection/claude-7371330159376370462",
+    "instagram": "Instagram app: Profile > menu > Saved > + > name it 'claude'. Save reels into it. "
+                 "Then on a computer: instagram.com > Profile > Saved > 'claude', copy the address bar. "
+                 "Looks like https://www.instagram.com/user/saved/claude/17912345678901234/",
+}
+
+
+def _pid_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        # Not os.kill(pid, 0): on Windows signal 0 is CTRL_C_EVENT and would stop the process.
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        handle = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(handle, ctypes.byref(code))
+        k.CloseHandle(handle)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _login_running() -> bool:
+    p = cfgmod.data_dir() / "login.pid"
+    try:
+        return p.exists() and _pid_alive(int(p.read_text()))
+    except ValueError:
+        return False
+
+
 def _setup_text(cfg: cfgmod.Config) -> str:
+    from .login import logged_in_platforms
+
+    logged = logged_in_platforms(cfg.cookies_file)
     lines = ["# saved-to-claude setup", ""]
     for p in ("tiktok", "instagram"):
         url = cfg.collections.get(p)
-        lines.append(f"- {p.title()} collection: {url or 'NOT SET'}")
-    login = cfg.cookies_file or cfg.cookies_browser
-    lines.append(f"- Login cookies from: {login or 'NOT SET'}")
+        if cfg.cookies_browser:
+            login = f"cookies from {cfg.cookies_browser}"
+        else:
+            login = "logged in" if p in logged else "not logged in"
+        lines.append(f"- {NAMES[p]}: collection {'set' if url else 'NOT SET'}, {login}"
+                     + (f" ({url})" if url else ""))
     lines.append(f"- Transcription: {'whisper ' + cfg.whisper_model if cfg.transcribe else 'off'}")
     lines.append(f"- Data folder: {cfgmod.data_dir()}")
+    if _login_running():
+        lines.append("- A login window is open right now: the user should finish logging in there.")
+
     todo = []
     if not cfg.collections:
-        todo.append(
-            "Ask the user to create a collection called 'claude' and paste its link, then call "
-            "set_collection(url).\n"
-            "  * TikTok app: Profile > Favorites (bookmark) > Collections > 'claude' > Share > Copy link. "
-            "Looks like https://www.tiktok.com/@user/collection/claude-7371330159376370462\n"
-            "  * Instagram (on a computer): instagram.com > Profile > Saved > 'claude', copy the address bar. "
-            "Looks like https://www.instagram.com/user/saved/claude/17912345678901234/")
-    if not login:
-        todo.append(
-            "Log in once: call login() (or tell the user to run `saved-to-claude login` in a terminal). "
-            "A browser window opens; the user logs in to TikTok / Instagram by hand and the tool keeps "
-            "only those cookies. Alternative: set_cookies(browser='firefox') if they use Firefox "
-            "(Chrome/Edge lock their cookies on Windows), or set_cookies(cookies_file=path).")
+        todo.append("Ask which app(s) the user saves videos in (TikTok, Instagram or both), then for "
+                    "each: tell them how to make the collection and paste its link, then call "
+                    "set_collection(url).\n  * " + "\n  * ".join(HOW_TO_LINK.values()))
+    for p in cfg.collections:
+        if not cfg.cookies_browser and p not in logged:
+            todo.append(f"Call login('{p}'): a browser window opens on the user's computer. Tell them to "
+                        f"log in to {NAMES[p]} there and wait until the window closes by itself, then "
+                        "to tell you. Then call setup_status to confirm.")
     if todo:
         lines += ["", "## To do"] + [f"{i + 1}. {t}" for i, t in enumerate(todo)]
+        lines += ["", "Other apps can be added later with set_collection. Firefox users can call "
+                      "set_cookies(browser='firefox') instead of login."]
     else:
-        lines += ["", "Ready. Call check_collection."]
+        lines += ["", "Ready. Call digest (or check_collection)."]
     return "\n".join(lines)
 
 
@@ -111,21 +161,27 @@ def set_cookies(browser: str | None = None, cookies_file: str | None = None) -> 
 
 
 @mcp.tool()
-async def login(platform: str = "all") -> str:
-    """Open a browser window on the user's computer so they can log in to TikTok and/or Instagram
-    (platform: "all", "tiktok", "instagram"). Waits up to 10 minutes for the login, then saves only
-    those sites' cookies. Tell the user to look for the new browser window."""
-    from . import login as loginmod
-
-    plats = ["tiktok", "instagram"] if platform == "all" else [platform]
-    try:
-        path = await anyio.to_thread.run_sync(lambda: loginmod.login(plats))
-    except Exception as exc:
-        return f"Login did not complete: {exc}"
-    cfg = cfgmod.load()
-    cfg.cookies_file, cfg.cookies_browser = str(path), None
-    cfgmod.save(cfg)
-    return "Logged in, cookies saved.\n\n" + _setup_text(cfg)
+def login(platform: str = "all") -> str:
+    """Open a browser window on the user's computer to log in to TikTok and/or Instagram
+    (platform: "all", "tiktok", "instagram"). Returns immediately; the window stays open up to
+    10 minutes and closes by itself once logged in, keeping only those sites' cookies.
+    Tell the user to look for the window, log in, and tell you when it closed; then call setup_status."""
+    if platform not in ("all", "tiktok", "instagram"):
+        return 'platform must be "all", "tiktok" or "instagram".'
+    if _login_running():
+        return "A login window is already open on the user's computer. Ask them to finish there."
+    d = cfgmod.data_dir()
+    log_file = open(d / "login.log", "w", encoding="utf-8")
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    proc = subprocess.Popen([sys.executable, "-m", "saved_to_claude", "login", platform],
+                            stdin=subprocess.DEVNULL, stdout=log_file, stderr=subprocess.STDOUT,
+                            creationflags=flags)
+    (d / "login.pid").write_text(str(proc.pid))
+    return (f"A browser window is opening on the user's computer for {platform}. Tell them: log in "
+            "there as usual (the password goes only to the real site), and wait until the window "
+            "closes by itself, then tell me. If no window appears within a minute, call setup_status.")
 
 
 @mcp.tool()

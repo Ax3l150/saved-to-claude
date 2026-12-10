@@ -21,6 +21,20 @@ SITES = {
 }
 
 
+def logged_in_platforms(cookies_file: str | None) -> set[str]:
+    """Which platforms have a session cookie in a Netscape cookies.txt (no network call)."""
+    if not cookies_file or not Path(cookies_file).is_file():
+        return set()
+    found = set()
+    for line in Path(cookies_file).read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 7 and parts[5] == "sessionid" and parts[6].strip():
+            for plat, (_, domain) in SITES.items():
+                if parts[0].lstrip(".").endswith(domain):
+                    found.add(plat)
+    return found
+
+
 def _logged_in(cookies: list[dict], domain: str) -> bool:
     return any(c["name"] == "sessionid" and c["value"] and c["domain"].lstrip(".").endswith(domain)
                for c in cookies)

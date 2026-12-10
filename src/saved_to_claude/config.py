@@ -12,8 +12,14 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
+def _env(name: str) -> str | None:
+    """Env value, ignoring blanks and unfilled ${...} placeholders from the extension settings."""
+    v = (os.environ.get(name) or "").strip()
+    return None if not v or v.startswith("${") else v
+
+
 def data_dir() -> Path:
-    d = Path(os.environ.get("STC_DATA_DIR") or Path.home() / ".saved-to-claude")
+    d = Path(_env("STC_DATA_DIR") or Path.home() / ".saved-to-claude")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -63,14 +69,13 @@ def load() -> Config:
     cfg = Config(**{k: v for k, v in raw.items() if k in known})
 
     for env, attr in _ENV.items():
-        if os.environ.get(env):
-            setattr(cfg, attr, os.environ[env])
+        if v := _env(env):
+            setattr(cfg, attr, v)
     for platform in ("tiktok", "instagram"):
-        v = os.environ.get(f"STC_{platform.upper()}_COLLECTION")
-        if v:
+        if v := _env(f"STC_{platform.upper()}_COLLECTION"):
             cfg.collections[platform] = v
-    if os.environ.get("STC_TRANSCRIBE"):
-        cfg.transcribe = os.environ["STC_TRANSCRIBE"].lower() not in ("0", "false", "no")
+    if v := _env("STC_TRANSCRIBE"):
+        cfg.transcribe = v.lower() not in ("0", "false", "no")
     return cfg
 
 

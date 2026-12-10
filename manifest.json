@@ -1,0 +1,85 @@
+{
+  "manifest_version": "0.4",
+  "name": "saved-to-claude",
+  "display_name": "Saved to Claude",
+  "version": "0.2.1",
+  "description": "Save TikTok and Instagram videos to a 'claude' collection on your phone, then open them in Claude as transcript, comments, links and frames.",
+  "long_description": "Save a video on your phone into a collection called **claude** on TikTok or Instagram. Later, say *\"check my claude collection\"*, and Claude gets each new video as a timestamped transcript, the caption, the top comments and links, plus a contact sheet of the frames when the visuals matter.\n\nEverything runs on your computer: videos are downloaded with yt-dlp / gallery-dl, frames are taken with ffmpeg, and audio is transcribed offline with faster-whisper. Your login is done once in a normal browser window; only the TikTok and Instagram cookies are kept, in `~/.saved-to-claude/`.\n\nFirst start installs the Python dependencies and can take a few minutes. The first transcription downloads a ~150 MB speech model.\n\nFor personal study and analysis. Automated access to a logged-in account is against TikTok's and Instagram's terms; use at your own risk.",
+  "author": {
+    "name": "Ax3l150",
+    "url": "https://github.com/Ax3l150"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ax3l150/saved-to-claude"
+  },
+  "homepage": "https://github.com/Ax3l150/saved-to-claude",
+  "support": "https://github.com/Ax3l150/saved-to-claude/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "uv",
+    "entry_point": "src/mcpb_entry.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "src/mcpb_entry.py"],
+      "env": {
+        "STC_TIKTOK_COLLECTION": "${user_config.tiktok_collection}",
+        "STC_INSTAGRAM_COLLECTION": "${user_config.instagram_collection}",
+        "STC_WHISPER_MODEL": "${user_config.whisper_model}",
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  },
+  "user_config": {
+    "tiktok_collection": {
+      "type": "string",
+      "title": "TikTok collection link",
+      "description": "Optional. In the TikTok app: Favorites > Collections > claude > Share > Copy link. You can also just paste it to Claude later.",
+      "required": false,
+      "default": ""
+    },
+    "instagram_collection": {
+      "type": "string",
+      "title": "Instagram collection link",
+      "description": "Optional. On instagram.com: Profile > Saved > claude, then copy the address bar. You can also paste it to Claude later.",
+      "required": false,
+      "default": ""
+    },
+    "whisper_model": {
+      "type": "string",
+      "title": "Transcription model",
+      "description": "tiny, base, small, medium or large-v3. Bigger is more accurate and slower.",
+      "required": false,
+      "default": "base"
+    }
+  },
+  "tools": [
+    {"name": "digest", "description": "Text-only digest (transcript, caption, comments, links) of the newest videos in your claude collection"},
+    {"name": "get_video", "description": "Open one video: transcript, comments, links and a contact sheet of its frames"},
+    {"name": "check_collection", "description": "List the videos in your claude collection(s) not handed to Claude yet"},
+    {"name": "mark_done", "description": "Stop videos from showing up again"},
+    {"name": "login", "description": "Open a browser window to log in to TikTok / Instagram once"},
+    {"name": "setup_status", "description": "Show the configuration and what is still missing"},
+    {"name": "set_collection", "description": "Save the link of your claude collection"},
+    {"name": "set_cookies", "description": "Use cookies from Firefox or a cookies.txt instead of login"}
+  ],
+  "prompts": [
+    {
+      "name": "check_my_collection",
+      "description": "Go through the new videos in your claude collection",
+      "text": "Check my claude collection with the saved-to-claude digest tool and give me a short summary of each new video: what it is about, the key idea or steps, and any tool, link or resource it mentions. Only open the frames of a video when the visuals matter."
+    }
+  ],
+  "compatibility": {
+    "platforms": ["win32", "darwin", "linux"],
+    "runtimes": {
+      "python": ">=3.10,<3.14"
+    }
+  },
+  "keywords": ["tiktok", "instagram", "video", "transcript", "whisper", "collections", "saved"],
+  "license": "MIT",
+  "privacy_policies": [
+    "https://www.tiktok.com/legal/page/row/privacy-policy/en",
+    "https://privacycenter.instagram.com/policy"
+  ]
+}
