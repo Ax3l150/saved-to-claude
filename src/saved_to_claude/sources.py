@@ -235,6 +235,58 @@ def download_instagram(cfg: Config, ref: VideoRef, workdir: Path) -> tuple[Path,
     return videos[0], meta
 
 
+# --------------------------------------------------------------------------- comments
+
+
+def _comment(author: str, text: str, likes, creator: str, reply_to: str | None = None) -> dict:
+    return {"author": author or "", "text": (text or "").strip(), "likes": likes or 0,
+            "by_creator": bool(creator) and (author or "").lower() == creator.lower(),
+            "reply_to": reply_to}
+
+
+def comments_tiktok(cfg: Config, ref: VideoRef, creator: str, count: int = 30) -> list[dict]:
+    """TikTok's web comment API (yt-dlp has no TikTok comment support)."""
+    from urllib.parse import urlencode
+
+    import yt_dlp
+    from yt_dlp.networking import Request
+
+    q = {"aid": "1988", "aweme_id": ref.id, "count": count, "cursor": 0}
+    with yt_dlp.YoutubeDL(_ydl_opts(cfg)) as ydl:
+        r = ydl.urlopen(Request("https://www.tiktok.com/api/comment/list/?" + urlencode(q),
+                                headers={"Referer": "https://www.tiktok.com/"}))
+        data = json.loads(r.read().decode("utf-8", "replace") or "{}")
+    out = []
+    for c in data.get("comments") or []:
+        user = (c.get("user") or {}).get("unique_id", "")
+        out.append(_comment(user, c.get("text"), c.get("digg_count"), creator))
+        for rep in c.get("reply_comment") or []:  # first replies, often the creator's answer
+            ru = (rep.get("user") or {}).get("unique_id", "")
+            out.append(_comment(ru, rep.get("text"), rep.get("digg_count"), creator, reply_to=user))
+    return out
+
+
+def comments_instagram(cfg: Config, ref: VideoRef, creator: str) -> list[dict]:
+    import yt_dlp
+
+    opts = _ydl_opts(cfg, getcomments=True, skip_download=True)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(ref.url, download=False)
+    return [_comment(c.get("author"), c.get("text"), c.get("like_count"), creator)
+            for c in info.get("comments") or []]
+
+
+def fetch_comments(cfg: Config, ref: VideoRef, creator: str) -> list[dict]:
+    """Best effort: comments are a bonus, so failures return [] instead of raising."""
+    try:
+        if ref.platform == "tiktok":
+            return comments_tiktok(cfg, ref, creator)
+        return comments_instagram(cfg, ref, creator)
+    except Exception as exc:
+        log.warning("comments for %s failed: %s", ref.key, exc)
+        return []
+
+
 # --------------------------------------------------------------------------- dispatch
 
 

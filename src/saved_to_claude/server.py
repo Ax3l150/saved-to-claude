@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import sys
 
 import anyio
@@ -22,10 +23,17 @@ saved-to-claude brings videos the user saved on TikTok / Instagram into this cha
 The user saves videos into a collection named "claude" on their phone.
 
 Typical flow when the user says "check my claude collection" (or similar):
-1. check_collection -> list of new videos (each has a `key` and `url`).
-2. get_video(url) for each one you need -> caption, transcript and frames (images).
-3. Do what the user asked with them (summarise, compare, extract steps, ...).
-4. mark_done(keys) so they don't come back next time.
+1. digest -> text only (caption, transcript, top comments, links) for the new videos.
+   This is cheap; start here. (check_collection only lists them, without processing.)
+2. Only when the visuals matter for what the user asked, get_video(url) for that
+   video: by default it adds ONE contact-sheet image of all frames; frames="all"
+   sends every frame separately (expensive, use for close visual study only).
+3. Do what the user asked (summarise, compare, extract steps, find the tool shown...).
+4. mark_done(keys) so they don't come back next time (ask the user first if unsure).
+
+Many saved videos say "comment X and I'll send you the link": the resource is then
+usually not public. Look at the links and the creator's comments in the output, and
+otherwise name what is shown so the user can search for it.
 
 If check_collection reports missing setup, call setup_status and walk the user
 through it: they paste the collection link (set_collection) and pick the browser
@@ -152,37 +160,93 @@ async def check_collection(platform: str = "all", include_done: bool = False, li
     return json.dumps(out, indent=2, ensure_ascii=False)
 
 
-@mcp.tool(structured_output=False)
-async def get_video(url: str, ctx: Context, include_frames: bool = True) -> list:
-    """Open one TikTok / Instagram video: returns caption, timestamped transcript and frames
-    (one every few seconds) as images. Works with collection items and any pasted link.
-    First call can take a minute (download + transcription); results are cached."""
-    cfg = cfgmod.load()
-    try:
-        ref = sources.ref_from_url(url)
-    except sources.SourceError as exc:
-        return [str(exc)]
-
+def _progress_fn(ctx: Context, total: int):
     step = 0
 
     def progress(msg: str) -> None:
         nonlocal step
         step += 1
         try:
-            anyio.from_thread.run(ctx.report_progress, step, 4, msg)
+            anyio.from_thread.run(ctx.report_progress, step, total, msg)
         except Exception:
             pass
 
+    return progress
+
+
+@mcp.tool(structured_output=False)
+async def get_video(url: str, ctx: Context, frames: str = "sheet", refresh: bool = False) -> list:
+    """Open one TikTok / Instagram video: caption, timestamped transcript, top comments, links,
+    and frames. Works with collection items and any pasted link.
+
+    frames: "sheet" (default) = ONE image with all frames tiled, cheap;
+            "all" = every frame as its own image (up to 16, expensive, for close visual study);
+            "none" = text only.
+    refresh: re-download and re-process even if cached.
+    First call can take a minute (download + transcription); results are cached."""
+    cfg = cfgmod.load()
     try:
-        result = await anyio.to_thread.run_sync(media.process, cfg, ref, progress)
+        ref = sources.ref_from_url(url)
+    except sources.SourceError as exc:
+        return [str(exc)]
+    if refresh and ref.id:
+        shutil.rmtree(media.video_dir(ref.key), ignore_errors=True)
+
+    try:
+        result = await anyio.to_thread.run_sync(media.process, cfg, ref, _progress_fn(ctx, 5))
     except Exception as exc:
         return [f"Could not open {url}:\n{exc}"]
 
-    content: list = [media.describe(result)]
-    if include_frames:
-        folder = media.video_dir(result["key"])
+    if frames == "sheet" and not result.get("sheet"):
+        frames = "all"  # no sheet could be made: fall back to separate frames
+    content: list = [media.describe(result, frames=frames)]
+    folder = media.video_dir(result["key"])
+    if frames == "sheet":
+        content.append(Image(path=folder / "sheet.jpg"))
+    elif frames == "all":
         content += [Image(path=folder / f["file"]) for f in result["frames"]]
     return content
+
+
+@mcp.tool()
+async def digest(ctx: Context, limit: int = 5, platform: str = "all") -> str:
+    """Process the newest not-yet-done videos of the 'claude' collection(s) and return TEXT ONLY
+    for each: caption, transcript, top comments, links. The cheap way to go through a collection;
+    then call get_video(url) only for videos whose visuals matter.
+    Each new video takes ~20-60 s the first time (cached afterwards), so keep limit small."""
+    cfg = cfgmod.load()
+    if not cfg.collections:
+        return "No collection configured yet.\n\n" + _setup_text(cfg)
+    done = state.load_done()
+    refs, errors = [], {}
+    for p, url in cfg.collections.items():
+        if platform != "all" and p != platform:
+            continue
+        try:
+            found = await anyio.to_thread.run_sync(sources.list_collection, cfg, p, url, 30)
+        except Exception as exc:
+            errors[p] = str(exc)
+            continue
+        if not found:
+            errors[p] = sources.EMPTY_HINT
+        refs += [r for r in found if r.key not in done]
+    total_new = len(refs)
+    refs = refs[:max(1, limit)]
+
+    blocks = []
+    progress = _progress_fn(ctx, len(refs) * 5)
+    for r in refs:
+        try:
+            result = await anyio.to_thread.run_sync(media.process, cfg, r, progress)
+            blocks.append(media.describe(result, frames="none"))
+        except Exception as exc:
+            blocks.append(f"# {r.key}\nLink: {r.url}\nCould not process: {exc}")
+    head = [f"{total_new} new video(s); showing {len(refs)}."
+            + (f" Call digest again with a bigger limit, or mark these done, to see the rest."
+               if total_new > len(refs) else "")]
+    if errors:
+        head += [f"{p}: {e}" for p, e in errors.items()]
+    return "\n".join(head) + "\n\n" + "\n\n---\n\n".join(blocks)
 
 
 @mcp.tool()

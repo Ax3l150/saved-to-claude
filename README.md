@@ -7,8 +7,12 @@ Later, in Claude Desktop or Claude Code, you say:
 
 > check my claude collection
 
-and Claude gets every new video as **frames + a timestamped transcript + the caption**, ready to summarise,
-compare, turn into notes, steal the hook from, whatever you need.
+and Claude gets every new video as **a timestamped transcript, the caption, the top comments and any
+links**, plus the frames when the visuals matter. It's ready to summarise, compare, turn into notes, steal
+the hook from, whatever you need.
+
+It's built to go easy on your Claude usage. It sends **text first**, and when Claude needs to see the video,
+all the frames arrive as **one contact-sheet image** instead of 16 separate ones.
 
 No more screen-recording, downloading, and dragging files around.
 
@@ -18,15 +22,16 @@ Phone: Save video → collection "claude"
 Claude  ──MCP──►  saved-to-claude (runs on your computer)
                     1. reads your "claude" collection (your own login)
                     2. downloads new videos            (yt-dlp / gallery-dl)
-                    3. extracts frames                 (ffmpeg, bundled)
-                    4. transcribes the audio offline   (faster-whisper)
-                    5. hands text + images to Claude
+                    3. extracts frames + contact sheet (ffmpeg, bundled)
+                    4. transcribes the audio offline   (faster-whisper, guided by the caption)
+                    5. reads top comments + links      (the creator's replies first)
+                    6. hands text (+ images on demand) to Claude
 ```
 
 | Platform  | Collections | Single links | Status |
 |-----------|-------------|--------------|--------|
-| TikTok    | ✅ Favorites → Collections | ✅ | MVP |
-| Instagram | ✅ Saved → Collections     | ✅ | MVP |
+| TikTok    | ✅ Favorites → Collections | ✅ | tested |
+| Instagram | ✅ Saved → Collections     | ✅ | tested (video posts and reels) |
 | Facebook  | ❌ | ❌ | planned |
 
 ## Install
@@ -91,8 +96,9 @@ Tools exposed to Claude:
 
 | Tool | What it does |
 |------|--------------|
-| `check_collection` | Lists videos in your collection(s) not handed to Claude yet |
-| `get_video(url)` | Caption, timestamped transcript, and frames (as images). Cached. |
+| `digest(limit)` | Processes the newest videos and returns **text only**: caption, transcript, top comments, links. The cheap way through a collection. |
+| `get_video(url, frames)` | One video in full. `frames="sheet"` (default) sends one contact-sheet image, `"all"` sends every frame, `"none"` sends text only. `refresh=true` reprocesses it. Cached. |
+| `check_collection` | Lists videos in your collection(s) not handed to Claude yet, without processing them |
 | `mark_done(keys)` | Stops a video from showing up again |
 | `setup_status` / `set_collection` / `set_cookies` / `login` | Setup |
 
@@ -102,6 +108,7 @@ Everything is stored in `~/.saved-to-claude/` (override with `STC_DATA_DIR`):
 videos/tiktok_7059698374567611694/
   video.mp4
   frames/0001.jpg …
+  sheet.jpg          all frames in one image
   transcript.md
   meta.json
 config.json   cookies.txt   done.json
@@ -155,6 +162,13 @@ look at them. It is meant for **personal study and analysis**.
 
 ## Roadmap
 
+- [x] Text first, frames on demand, contact sheet (v0.2)
+- [x] Caption-guided transcription, so names like "Claude" are spelled right (v0.2)
+- [x] Top comments, creator replies, links, and "comment X to get it" detection (v0.2)
+- [ ] Photo carousels and TikTok photo posts
+- [ ] `search_videos` across everything already processed
+- [ ] Per-collection instructions (`claude-recipes` → recipe card)
+- [ ] One-click Claude Desktop extension (.mcpb), plus a demo GIF in this README
 - [ ] Facebook saved collections
 - [ ] Optionally un-save a video from the collection once processed
 - [ ] Scene-change frame selection, instead of a fixed interval

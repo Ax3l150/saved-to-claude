@@ -1,10 +1,11 @@
-"""Turn a video link into something Claude can read: frames + transcript.
+"""Turn a video link into something Claude can read: transcript, comments, frames.
 
 Output for each video lives in ~/.saved-to-claude/videos/<platform>_<id>/:
     video.mp4        (optional, see keep_video)
     frames/0001.jpg  one frame every few seconds
+    sheet.jpg        all frames tiled into one image (cheap for Claude to look at)
     transcript.md    what is said, with timestamps
-    meta.json        caption, author, link, frame timestamps
+    meta.json        caption, author, link, comments, links, frame timestamps
 Processing is cached: asking twice for the same video is instant.
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -21,11 +23,13 @@ from pathlib import Path
 from typing import Callable
 
 from .config import Config, data_dir
-from .sources import VideoRef, download
+from .sources import VideoRef, download, fetch_comments
 
 log = logging.getLogger("saved_to_claude")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 Progress = Callable[[str], None]
+
+VERSION = 2  # bump when processing adds new fields; old cache entries get upgraded
 
 
 def ffmpeg_exe() -> str:
@@ -50,12 +54,18 @@ def probe(video: Path) -> tuple[float, bool]:
     return dur, bool(re.search(r"Stream #.*Audio:", out))
 
 
+def _image_size(path: Path) -> tuple[int, int]:
+    out = _run([ffmpeg_exe(), "-hide_banner", "-i", str(path)]).stderr
+    m = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", out)
+    return (int(m.group(1)), int(m.group(2))) if m else (512, 910)
+
+
 def extract_frames(video: Path, outdir: Path, cfg: Config, duration: float) -> list[dict]:
     if outdir.exists():
         shutil.rmtree(outdir)
     outdir.mkdir(parents=True)
     interval = max(cfg.frame_interval, (duration / cfg.max_frames) if duration else 0)
-    proc =_run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-i", str(video),
+    proc = _run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-i", str(video),
                  "-vf", f"fps=1/{interval:.3f},scale={cfg.frame_width}:-2",
                  "-frames:v", str(cfg.max_frames), "-q:v", "4",
                  str(outdir / "%04d.jpg")])
@@ -66,21 +76,82 @@ def extract_frames(video: Path, outdir: Path, cfg: Config, duration: float) -> l
             for i, f in enumerate(frames)]
 
 
+def make_sheet(folder: Path, n_frames: int) -> str | None:
+    """Tile every frame into one image: one image costs Claude far less than 16."""
+    first = folder / "frames" / "0001.jpg"
+    if not first.exists():
+        return None
+    w, h = _image_size(first)
+    cols = 4 if h >= w else 3              # portrait videos get more columns
+    rows = math.ceil(n_frames / cols)
+    cell_w = 240 if h >= w else 400
+    out = folder / "sheet.jpg"
+    proc = _run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
+                 "-framerate", "1", "-i", str(folder / "frames" / "%04d.jpg"),
+                 "-vf", f"scale={cell_w}:-2,tile={cols}x{rows}:padding=6:margin=6:color=white",
+                 "-frames:v", "1", "-q:v", "3", str(out)])
+    if not out.exists():
+        log.warning("contact sheet failed: %s", proc.stderr[-300:])
+        return None
+    return f"sheet.jpg ({cols} per row)"
+
+
 _whisper = {}
 
 
-def transcribe(video: Path, cfg: Config) -> tuple[str, str | None]:
-    """Return (markdown transcript, detected language)."""
+def transcribe(video: Path, cfg: Config, hint: str = "") -> tuple[str, str | None]:
+    """Return (markdown transcript, detected language).
+
+    `hint` (caption + hashtags) is given to whisper as context, so it spells
+    names it would otherwise mishear ("Claude", not "Cloud").
+    """
     from faster_whisper import WhisperModel
 
     model = _whisper.get(cfg.whisper_model)
     if model is None:
         model = WhisperModel(cfg.whisper_model, device="cpu", compute_type="int8")
         _whisper[cfg.whisper_model] = model
-    segments, info = model.transcribe(str(video), vad_filter=True)
+    segments, info = model.transcribe(str(video), vad_filter=True,
+                                      initial_prompt=hint[:400] or None)
     lines = [f"[{int(s.start // 60):02d}:{int(s.start % 60):02d}] {s.text.strip()}"
              for s in segments if s.text.strip()]
     return "\n".join(lines), getattr(info, "language", None)
+
+
+# --------------------------------------------------------------------------- links & comments
+
+URL_RE = re.compile(r"(?:https?://|www\.)[^\s)\]>\"']+"
+                    r"|\b(?:github\.com|huggingface\.co|linktr\.ee|bit\.ly)/[^\s)\]>\"']+", re.I)
+LEAD_RE = re.compile(r"\b(?:comment|comenta|comente|commente|kommentiere)\s+[\"“'«]?([\w-]{2,20})", re.I)
+
+
+def find_links(*texts: str) -> list[str]:
+    seen: dict[str, None] = {}
+    for t in texts:
+        for m in URL_RE.findall(t or ""):
+            seen.setdefault(m.rstrip(".,;:!?"), None)
+    return list(seen)
+
+
+def lead_magnet(caption: str, transcript: str) -> str | None:
+    m = LEAD_RE.search(caption or "") or LEAD_RE.search(transcript or "")
+    if not m:
+        return None
+    return (f'The creator asks viewers to comment "{m.group(1)}" to receive the resource, '
+            "so it is most likely sent by DM and not public. Check the links and the creator's "
+            "comments below; otherwise name what is shown so the user can find it.")
+
+
+def pick_comments(comments: list[dict], keep: int = 8) -> list[dict]:
+    """Creator's own comments and comments with links first, then the most liked."""
+    def score(c):
+        return (c["by_creator"], bool(find_links(c["text"])), c["likes"])
+
+    useful = [c for c in comments if c["text"] and len(c["text"]) > 2]
+    return sorted(useful, key=score, reverse=True)[:keep]
+
+
+# --------------------------------------------------------------------------- pipeline
 
 
 def _mmss(t: float | None) -> str:
@@ -92,6 +163,23 @@ def video_dir(key: str) -> Path:
     return data_dir() / "videos" / key
 
 
+def _save(result: dict) -> dict:
+    (video_dir(result["key"]) / "meta.json").write_text(
+        json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    return result
+
+
+def _add_extras(cfg: Config, ref: VideoRef, result: dict) -> dict:
+    """Fields added in v0.2: comments, links, lead-magnet note, contact sheet."""
+    comments = pick_comments(fetch_comments(cfg, ref, result.get("author") or ""))
+    result["comments"] = comments
+    result["links"] = find_links(result.get("caption", ""), *[c["text"] for c in comments])
+    result["lead_magnet"] = lead_magnet(result.get("caption", ""), result.get("transcript", ""))
+    result["sheet"] = make_sheet(video_dir(result["key"]), len(result["frames"]))
+    result["version"] = VERSION
+    return result
+
+
 def load_cached(key: str) -> dict | None:
     p = video_dir(key) / "meta.json"
     if p.exists():
@@ -101,6 +189,9 @@ def load_cached(key: str) -> dict | None:
 
 def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> dict:
     if ref.id and (cached := load_cached(ref.key)):
+        if cached.get("version", 1) < VERSION:
+            progress("Adding comments and contact sheet to a cached video...")
+            return _save(_add_extras(cfg, ref, cached))
         progress("Already processed, using the cache.")
         return cached
 
@@ -125,13 +216,14 @@ def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> 
     progress(f"Extracting frames ({duration:.0f}s video)...")
     frames = extract_frames(video, out / "frames", cfg, duration)
 
+    caption = meta.get("caption", "")
     transcript, language = "", None
     if not has_audio:
         transcript = "(no audio track)"
     elif cfg.transcribe:
         progress(f"Transcribing audio (whisper '{cfg.whisper_model}', first run downloads the model)...")
         try:
-            transcript, language = transcribe(video, cfg)
+            transcript, language = transcribe(video, cfg, hint=caption)
             transcript = transcript or "(no speech detected: music or silence)"
         except Exception as exc:  # never lose the frames because of the transcript
             log.exception("transcription failed")
@@ -148,7 +240,7 @@ def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> 
     result = {
         **ref.to_dict(),
         "title": ref.title[:120],
-        "caption": meta.get("caption", ""),
+        "caption": caption,
         "author": meta.get("author") or ref.author,
         "duration": duration,
         "language": language,
@@ -161,12 +253,12 @@ def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> 
         "folder": str(out),
         "video_file": str(video) if cfg.keep_video else None,
     }
-    (out / "meta.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    return result
+    progress("Reading comments and links...")
+    return _save(_add_extras(cfg, ref, result))
 
 
-def describe(result: dict) -> str:
-    """Text block that goes to Claude before the frames."""
+def describe(result: dict, frames: str = "sheet") -> str:
+    """Text block that goes to Claude (before the images, if any)."""
     lines = [
         f"# {result['platform'].title()} video by @{result.get('author') or '?'}",
         f"Link: {result['url']}",
@@ -179,8 +271,25 @@ def describe(result: dict) -> str:
     if result.get("note"):
         lines.append(f"Note: {result['note']}")
     lines += ["", "## Caption", result.get("caption") or "(none)",
-              "", "## Transcript", result.get("transcript") or "(none)",
-              "", f"## Frames ({len(result['frames'])}, in order)",
-              ", ".join(f"#{i + 1} at {_mmss(f['t'])}" for i, f in enumerate(result["frames"])),
-              "", f"Files on disk: {result['folder']}"]
+              "", "## Transcript", result.get("transcript") or "(none)"]
+    if result.get("lead_magnet"):
+        lines += ["", "## Heads-up", result["lead_magnet"]]
+    if result.get("links"):
+        lines += ["", "## Links found (caption + comments)"] + [f"- {u}" for u in result["links"]]
+    if result.get("comments"):
+        lines += ["", "## Top comments"]
+        for c in result["comments"]:
+            who = f"@{c['author']}" + (" (CREATOR)" if c["by_creator"] else "")
+            to = f" replying to @{c['reply_to']}" if c.get("reply_to") else ""
+            lines.append(f"- {who}{to} [{c['likes']} likes]: {c['text'][:300]}")
+    times = ", ".join(f"#{i + 1} {_mmss(f['t'])}" for i, f in enumerate(result["frames"]))
+    if frames == "sheet" and result.get("sheet"):
+        lines += ["", f"## Frames: one contact sheet, {result['sheet']}, read left to right, top to bottom",
+                  times]
+    elif frames == "all":
+        lines += ["", f"## Frames ({len(result['frames'])}, in order)", times]
+    else:
+        lines += ["", f"(Frames not included: call get_video with frames='sheet' or 'all' to see "
+                      f"the {len(result['frames'])} frames.)"]
+    lines += ["", f"Files on disk: {result['folder']}"]
     return "\n".join(lines)

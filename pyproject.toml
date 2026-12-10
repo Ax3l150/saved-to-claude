@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "saved-to-claude"
-version = "0.1.0"
+version = "0.2.0"
 description = "MCP server: save TikTok / Instagram videos to a 'claude' collection, then open them in a Claude session as frames + transcript."
 readme = "README.md"
 license = "MIT"
