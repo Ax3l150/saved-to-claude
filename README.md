@@ -1,4 +1,4 @@
-﻿# saved-to-claude
+# saved-to-claude
 
 **Save a video on your phone. Open it in Claude.**
 
@@ -36,7 +36,7 @@ You need **Python 3.10+** and [uv](https://docs.astral.sh/uv/) (or pip).
 ### Claude Code
 
 ```bash
-claude mcp add saved-to-claude -- uvx --from git+https://github.com/YOUR-GITHUB-USER/saved-to-claude saved-to-claude
+claude mcp add saved-to-claude -- uvx --from git+https://github.com/Ax3l150/saved-to-claude saved-to-claude
 ```
 
 ### Claude Desktop
@@ -48,7 +48,7 @@ Settings → Developer → Edit config, and add:
   "mcpServers": {
     "saved-to-claude": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/YOUR-GITHUB-USER/saved-to-claude", "saved-to-claude"]
+      "args": ["--from", "git+https://github.com/Ax3l150/saved-to-claude", "saved-to-claude"]
     }
   }
 }
@@ -70,7 +70,7 @@ Just tell Claude **"set up saved-to-claude"**. It will walk you through it. Or d
      Looks like `https://www.instagram.com/you/saved/claude/17912345678901234/`
 3. **Log in once.** Ask Claude to run `login`, or in a terminal:
    ```bash
-   uvx --from git+https://github.com/YOUR-GITHUB-USER/saved-to-claude saved-to-claude login
+   uvx --from git+https://github.com/Ax3l150/saved-to-claude saved-to-claude login
    ```
    A browser window opens (the Edge or Chrome you already have). Log in to TikTok and/or Instagram
    as usual. The tool keeps **only those two sites' cookies**, in `~/.saved-to-claude/cookies.txt`.
