@@ -7,11 +7,8 @@ the output are exactly what the tool does.
 ```mermaid
 flowchart LR
     A["📱 Phone: Save video<br/>→ collection 'claude'"] --> B["💬 Claude:<br/>'check my claude collection'"]
-    B --> C["digest<br/>transcripts, captions,<br/>comments, links"]
-    C --> D{"Visuals<br/>matter?"}
-    D -- no --> F["Answer"]
-    D -- yes --> E["get_video<br/>+ 1 contact sheet"]
-    E --> F
+    B --> C["digest, for each video:<br/>1 contact sheet + transcript<br/>+ caption, comments, links"]
+    C --> F["Answer about what<br/>it saw and heard"]
     F --> G["mark_done"]
 ```
 
@@ -47,11 +44,12 @@ Setup takes about two minutes. Everything stays on your computer, in `~/.saved-t
 
 > **You:** check my claude collection and tell me what's worth my time
 
-Claude calls `digest`, which returns **text only** for each new video: caption, a timestamped
-transcript, the most useful comments, and any links. One processed video looks like this:
+Claude calls `digest`, which hands over each new video **as if you had given it the video**: one
+contact-sheet image of what it shows, plus the caption, a timestamped transcript, the most useful
+comments, and any links. The text part of one video looks like this:
 
 ```markdown
-# Tiktok video by @example.creator
+# TikTok video by @example.creator
 Link: https://www.tiktok.com/@example.creator/video/7700000000000000000
 Key: tiktok_7700000000000000000  |  Duration: 00:42  |  Language: en
 Likes: 18200  |  Views: 240000
@@ -76,6 +74,9 @@ so the user can find it.
 ## Top comments
 - @example.creator (CREATOR) replying to @viewer1 [212 likes]: the third one is github.com/example/short-maker
 - @viewer2 [96 likes]: number two is the one I didn't know, thanks
+
+## What it shows: the image below is the video (14 frames, 4 per row, read left to right, top to bottom)
+#1 00:00, #2 00:03, #3 00:06, …
 ```
 
 So Claude can answer with what's **in** the videos, not just their titles:
@@ -88,15 +89,19 @@ So Claude can answer with what's **in** the videos, not just their titles:
 >
 > Want me to open any of them in more detail?
 
-## 4. When the visuals matter: one image, not sixteen
+## 4. Claude sees every video: one image, not sixteen
 
-> **You:** open the first one, I want to see the interface
+Each video's **contact sheet** is every frame (one every few seconds, up to 16) tiled into a single
+image. Claude reads the on-screen text, the UI, and what is happening from it, at a fraction of the cost
+of sending each frame on its own.
 
-Claude calls `get_video`, which adds **one contact sheet**: every frame of the video (one every few
-seconds, up to 16) tiled into a single image. Claude reads the on-screen text and the UI from it, at
-a fraction of the cost of sending each frame on its own.
+That is what makes posts with **no speech** readable. A slideshow of tips set to music, a game clip, a
+design before-and-after: their captions say little, but the pictures say everything. **Photo posts
+and carousels** work the same way, with every picture on the sheet.
 
-Need full detail? `frames="all"` sends every frame separately.
+> **You:** open the first one, I want to read the small text in the interface
+
+Claude calls `get_video(url, frames="all")`, which sends every frame separately for full detail.
 
 ## 5. Keep the list clean
 
@@ -120,6 +125,6 @@ Claude calls `mark_done`, and those videos won't come back next time.
 | | |
 |---|---|
 | Your time | About 2 minutes of setup, then one sentence |
-| Your Claude usage | Text first; images only when needed, as one contact sheet |
+| Your Claude usage | One contact-sheet image per video, not 16 frames; `digest(frames="none")` for a text-only list |
 | Your data | Stays on your computer. Only TikTok and Instagram cookies are kept, nothing else |
 | Money | Free and open source (MIT) |

@@ -76,20 +76,63 @@ def extract_frames(video: Path, outdir: Path, cfg: Config, duration: float) -> l
             for i, f in enumerate(frames)]
 
 
+def images_to_frames(images: list[Path], outdir: Path, cfg: Config) -> list[dict]:
+    """Photo posts: each picture becomes a frame (a 'slide')."""
+    if outdir.exists():
+        shutil.rmtree(outdir)
+    outdir.mkdir(parents=True)
+    frames = []
+    for img in images:
+        n = len(frames) + 1
+        out = outdir / f"{n:04d}.jpg"
+        _run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(img),
+              "-vf", f"scale='min({cfg.frame_width * 2},iw)':-2", "-frames:v", "1", "-q:v", "3", str(out)])
+        if out.exists():
+            frames.append({"file": f"frames/{out.name}", "t": None, "slide": n})
+        else:
+            log.warning("could not convert picture %s", img.name)
+    if not frames:
+        raise RuntimeError("None of the post's pictures could be read.")
+    return frames
+
+
 def make_sheet(folder: Path, n_frames: int) -> str | None:
-    """Tile every frame into one image: one image costs Claude far less than 16."""
-    first = folder / "frames" / "0001.jpg"
-    if not first.exists():
+    """Tile every frame into one image: one image costs Claude far less than 16.
+
+    Each frame is first fitted into a cell of one fixed size (pictures of a photo post
+    can all differ), then the cells are tiled in reading order."""
+    frames = sorted((folder / "frames").glob("*.jpg"))
+    if not frames:
         return None
-    w, h = _image_size(first)
-    cols = 4 if h >= w else 3              # portrait videos get more columns
-    rows = math.ceil(n_frames / cols)
-    cell_w = 240 if h >= w else 400
+    ratios = sorted(h / w for w, h in (_image_size(f) for f in frames))
+    ratio = ratios[len(ratios) // 2]  # median shape decides the cell shape
+    if ratio > 1.5:      # tall 9:16 (most short videos)
+        cols, cell_w, cell_h = 4, 240, 426
+    elif ratio > 1.1:    # portrait 4:5 / 3:4 (feed posts, carousels)
+        cols, cell_w, cell_h = 4, 300, 376
+    elif ratio < 0.83:   # wide
+        cols, cell_w, cell_h = 3, 400, 226
+    else:                # square-ish
+        cols, cell_w, cell_h = 4, 300, 300
+    cols = min(cols, len(frames))
+    if len(frames) <= 2:  # one or two pictures: show them big
+        cell_w, cell_h = cell_w * 2, cell_h * 2
+    rows = math.ceil(len(frames) / cols)
+
+    cells = folder / "_cells"
+    shutil.rmtree(cells, ignore_errors=True)
+    cells.mkdir()
+    fit = (f"scale={cell_w}:{cell_h}:force_original_aspect_ratio=decrease,"
+           f"pad={cell_w}:{cell_h}:(ow-iw)/2:(oh-ih)/2:color=white,setsar=1")
+    for i, f in enumerate(frames, 1):
+        _run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(f),
+              "-vf", fit, "-frames:v", "1", "-q:v", "3", str(cells / f"{i:04d}.jpg")])
     out = folder / "sheet.jpg"
     proc = _run([ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y",
-                 "-framerate", "1", "-i", str(folder / "frames" / "%04d.jpg"),
-                 "-vf", f"scale={cell_w}:-2,tile={cols}x{rows}:padding=6:margin=6:color=white",
+                 "-framerate", "1", "-i", str(cells / "%04d.jpg"),
+                 "-vf", f"tile={cols}x{rows}:padding=6:margin=6:color=white",
                  "-frames:v", "1", "-q:v", "3", str(out)])
+    shutil.rmtree(cells, ignore_errors=True)
     if not out.exists():
         log.warning("contact sheet failed: %s", proc.stderr[-300:])
         return None
@@ -199,7 +242,7 @@ def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> 
     tmp = data_dir() / "videos" / f"_tmp_{uuid.uuid4().hex[:8]}"
     progress(f"Downloading from {ref.platform}...")
     try:
-        video, meta = download(cfg, ref, tmp)
+        dl = download(cfg, ref, tmp)
     except Exception:
         shutil.rmtree(tmp, ignore_errors=True)
         raise
@@ -210,21 +253,33 @@ def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> 
     if out.exists():
         shutil.rmtree(out)
     shutil.move(str(tmp), str(out))
-    video = out / video.name
+    moved = lambda p: out / p.name if p else None  # noqa: E731
+    video, audio = moved(dl.video), moved(dl.audio)
+    images = [out / p.name for p in dl.images]
+    meta = dl.meta
 
-    duration, has_audio = probe(video)
-    progress(f"Extracting frames ({duration:.0f}s video)...")
-    frames = extract_frames(video, out / "frames", cfg, duration)
+    if video:
+        kind = "video"
+        duration, has_audio = probe(video)
+        progress(f"Extracting frames ({duration:.0f}s video)...")
+        frames = extract_frames(video, out / "frames", cfg, duration)
+    else:
+        kind = "photo"
+        progress(f"Reading {len(images)} picture(s)...")
+        frames = images_to_frames(images, out / "frames", cfg)
+        duration, has_audio = probe(audio) if audio else (0.0, False)
+    sound = video or audio
 
     caption = meta.get("caption", "")
     transcript, language = "", None
     if not has_audio:
-        transcript = "(no audio track)"
+        transcript = "(no sound)" if kind == "photo" else "(no audio track)"
     elif cfg.transcribe:
         progress(f"Transcribing audio (whisper '{cfg.whisper_model}', first run downloads the model)...")
         try:
-            transcript, language = transcribe(video, cfg, hint=caption)
-            transcript = transcript or "(no speech detected: music or silence)"
+            transcript, language = transcribe(sound, cfg, hint=caption)
+            if not transcript:
+                transcript, language = "(no speech detected: music or silence)", None
         except Exception as exc:  # never lose the frames because of the transcript
             log.exception("transcription failed")
             transcript = f"(transcription failed: {exc})"
@@ -232,13 +287,16 @@ def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> 
         transcript = "(transcription disabled)"
     (out / "transcript.md").write_text(transcript, encoding="utf-8")
 
-    for f in out.glob("video_*.json"):  # gallery-dl sidecar, already merged into meta
+    for f in [*out.glob("video_*.json"), *out.glob("media_*.json")]:  # gallery-dl sidecars
         f.unlink()
     if not cfg.keep_video:
-        video.unlink(missing_ok=True)
+        for f in (video, audio):
+            if f:
+                f.unlink(missing_ok=True)
 
     result = {
         **ref.to_dict(),
+        "kind": kind,
         "title": ref.title[:120],
         "caption": caption,
         "author": meta.get("author") or ref.author,
@@ -251,7 +309,7 @@ def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> 
         "frames": frames,
         "transcript": transcript,
         "folder": str(out),
-        "video_file": str(video) if cfg.keep_video else None,
+        "video_file": str(video) if (video and cfg.keep_video) else None,
     }
     progress("Reading comments and links...")
     return _save(_add_extras(cfg, ref, result))
@@ -259,10 +317,14 @@ def process(cfg: Config, ref: VideoRef, progress: Progress = lambda m: None) -> 
 
 def describe(result: dict, frames: str = "sheet") -> str:
     """Text block that goes to Claude (before the images, if any)."""
+    photo = result.get("kind") == "photo"
+    n = len(result["frames"])
+    platform = {"tiktok": "TikTok", "instagram": "Instagram"}.get(result["platform"], result["platform"])
+    length = f"{n} picture(s)" if photo else f"Duration: {_mmss(result.get('duration'))}"
     lines = [
-        f"# {result['platform'].title()} video by @{result.get('author') or '?'}",
+        f"# {platform} {'photo post' if photo else 'video'} by @{result.get('author') or '?'}",
         f"Link: {result['url']}",
-        f"Key: {result['key']}  |  Duration: {_mmss(result.get('duration'))}"
+        f"Key: {result['key']}  |  {length}"
         + (f"  |  Language: {result['language']}" if result.get("language") else ""),
     ]
     stats = [f"{k.title()}: {result[k]}" for k in ("likes", "views") if result.get(k) is not None]
@@ -282,14 +344,19 @@ def describe(result: dict, frames: str = "sheet") -> str:
             who = f"@{c['author']}" + (" (CREATOR)" if c["by_creator"] else "")
             to = f" replying to @{c['reply_to']}" if c.get("reply_to") else ""
             lines.append(f"- {who}{to} [{c['likes']} likes]: {c['text'][:300]}")
-    times = ", ".join(f"#{i + 1} {_mmss(f['t'])}" for i, f in enumerate(result["frames"]))
-    if frames == "sheet" and result.get("sheet"):
-        lines += ["", f"## Frames: one contact sheet, {result['sheet']}, read left to right, top to bottom",
-                  times]
-    elif frames == "all":
-        lines += ["", f"## Frames ({len(result['frames'])}, in order)", times]
+    if photo:
+        times = ", ".join(f"#{i + 1} = picture {i + 1}" for i in range(n))
+        what = f"the image below shows the post's {n} picture(s)"
     else:
-        lines += ["", f"(Frames not included: call get_video with frames='sheet' or 'all' to see "
-                      f"the {len(result['frames'])} frames.)"]
+        times = ", ".join(f"#{i + 1} {_mmss(f['t'])}" for i, f in enumerate(result["frames"]))
+        what = f"the image below is the video ({n} frames"
+    if frames == "sheet" and result.get("sheet"):
+        lines += ["", f"## What it shows: {what}" + ("" if photo else ")")
+                  + f", {result['sheet']}, read left to right, top to bottom", times]
+    elif frames == "all":
+        lines += ["", f"## {'Pictures' if photo else 'Frames'} ({n}, in order)", times]
+    else:
+        lines += ["", f"(Images not included: call get_video with frames='sheet' or 'all' to see "
+                      f"the {n} {'pictures' if photo else 'frames'}.)"]
     lines += ["", f"Files on disk: {result['folder']}"]
     return "\n".join(lines)

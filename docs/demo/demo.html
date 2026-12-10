@@ -137,14 +137,14 @@
 
 <!-- 3. contact sheet -->
 <section class="scene" id="s3">
-  <div class="step"><b>3.</b> Need the visuals? One image, not sixteen</div>
+  <div class="step"><b>3.</b> Claude sees every video: one image, not sixteen</div>
   <div class="sheet-wrap">
     <div class="grid" id="grid"></div>
     <div class="vs">
-      <div><code>get_video</code> tiles every frame<br>into one contact sheet:</div>
+      <div>Every video arrives as<br>one contact sheet of its frames:</div>
       <div style="margin-top:14px"><span class="strike">16 images</span></div>
       <div class="big">1 image</div>
-      <div style="margin-top:14px">Claude reads the on-screen text<br>and UI from it, using a fraction<br>of your usage.</div>
+      <div style="margin-top:14px">Claude sees what happens and reads<br>the on-screen text, even in silent<br>videos and photo posts.</div>
     </div>
   </div>
 </section>
@@ -204,7 +204,7 @@ function render(t) {
   const toolDone = t > 10.0;
   $("spin").style.transform = `rotate(${t * 720}deg)`;
   $("spin").style.display = toolDone ? "none" : "";
-  $("toolmsg").innerHTML = toolDone ? '<span class="done">✓</span> 3 videos: transcripts, comments, links'
+  $("toolmsg").innerHTML = toolDone ? '<span class="done">✓</span> 3 videos: what they show and say'
                                     : "reading 3 new videos…";
   ["a1", "a2", "a3", "a4", "a5"].forEach((id, i) => {
     const o = ease(ramp(t, 10.4 + i * 0.85, 0.4));

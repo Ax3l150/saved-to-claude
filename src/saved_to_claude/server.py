@@ -24,14 +24,22 @@ INSTRUCTIONS = """\
 saved-to-claude brings videos the user saved on TikTok / Instagram into this chat.
 The user saves videos into a collection named "claude" on their phone.
 
+Treat each video as if the user had handed it to you: you get what is SAID (transcript),
+what is WRITTEN (caption, on-screen text in the frames, comments) and what is SHOWN
+(a contact sheet: one image with a frame every few seconds, in reading order).
+Look at the contact sheet, not only the text: many videos carry their meaning visually
+(games, design, UI demos, cooking, fitness, memes, videos with music and no speech).
+Describe what you see when it matters, and never guess a video's content from its caption
+alone when you have its frames.
+
 Typical flow when the user says "check my claude collection" (or similar):
-1. digest -> text only (caption, transcript, top comments, links) for the new videos.
-   This is cheap; start here. (check_collection only lists them, without processing.)
-2. Only when the visuals matter for what the user asked, get_video(url) for that
-   video: by default it adds ONE contact-sheet image of all frames; frames="all"
-   sends every frame separately (expensive, use for close visual study only).
+1. digest -> for each new video: caption, transcript, top comments, links AND its
+   contact sheet. (check_collection only lists them, without processing.)
+2. For a closer look at one video, get_video(url, frames="all") sends every frame
+   separately (heavier; use it when detail matters, e.g. reading small on-screen text).
 3. Do what the user asked (summarise, compare, extract steps, find the tool shown...).
 4. mark_done(keys) so they don't come back next time (ask the user first if unsure).
+If the user only wants a quick list, digest(frames="none") is text only.
 
 Many saved videos say "comment X and I'll send you the link": the resource is then
 usually not public. Look at the links and the creator's comments in the output, and
@@ -230,13 +238,26 @@ def _progress_fn(ctx: Context, total: int):
     return progress
 
 
+def _video_content(result: dict, frames: str) -> list:
+    """Text block followed by the video's images, as MCP content."""
+    if frames == "sheet" and not result.get("sheet"):
+        frames = "all"  # no sheet could be made: fall back to separate frames
+    content: list = [media.describe(result, frames=frames)]
+    folder = media.video_dir(result["key"])
+    if frames == "sheet":
+        content.append(Image(path=folder / "sheet.jpg"))
+    elif frames == "all":
+        content += [Image(path=folder / f["file"]) for f in result["frames"]]
+    return content
+
+
 @mcp.tool(structured_output=False)
 async def get_video(url: str, ctx: Context, frames: str = "sheet", refresh: bool = False) -> list:
-    """Open one TikTok / Instagram video: caption, timestamped transcript, top comments, links,
-    and frames. Works with collection items and any pasted link.
+    """Open one TikTok / Instagram video as if the user handed it to you: caption, timestamped
+    transcript, top comments, links, and what it shows. Works with any pasted link too.
 
-    frames: "sheet" (default) = ONE image with all frames tiled, cheap;
-            "all" = every frame as its own image (up to 16, expensive, for close visual study);
+    frames: "sheet" (default) = ONE image with a frame every few seconds, tiled in reading order;
+            "all" = every frame as its own image (up to 16; heavier, for reading small details);
             "none" = text only.
     refresh: re-download and re-process even if cached.
     First call can take a minute (download + transcription); results are cached."""
@@ -252,27 +273,20 @@ async def get_video(url: str, ctx: Context, frames: str = "sheet", refresh: bool
         result = await anyio.to_thread.run_sync(media.process, cfg, ref, _progress_fn(ctx, 5))
     except Exception as exc:
         return [f"Could not open {url}:\n{exc}"]
-
-    if frames == "sheet" and not result.get("sheet"):
-        frames = "all"  # no sheet could be made: fall back to separate frames
-    content: list = [media.describe(result, frames=frames)]
-    folder = media.video_dir(result["key"])
-    if frames == "sheet":
-        content.append(Image(path=folder / "sheet.jpg"))
-    elif frames == "all":
-        content += [Image(path=folder / f["file"]) for f in result["frames"]]
-    return content
+    return _video_content(result, frames)
 
 
-@mcp.tool()
-async def digest(ctx: Context, limit: int = 5, platform: str = "all") -> str:
-    """Process the newest not-yet-done videos of the 'claude' collection(s) and return TEXT ONLY
-    for each: caption, transcript, top comments, links. The cheap way to go through a collection;
-    then call get_video(url) only for videos whose visuals matter.
+@mcp.tool(structured_output=False)
+async def digest(ctx: Context, limit: int = 5, platform: str = "all", frames: str = "sheet") -> list:
+    """Go through the newest not-yet-done videos of the 'claude' collection(s), each one as if the
+    user handed it to you: caption, transcript, top comments, links, and its contact sheet (ONE
+    image per video with a frame every few seconds, so you see what the video shows).
+    frames: "sheet" (default), or "none" for a text-only quick list.
     Each new video takes ~20-60 s the first time (cached afterwards), so keep limit small."""
     cfg = cfgmod.load()
     if not cfg.collections:
-        return "No collection configured yet.\n\n" + _setup_text(cfg)
+        return ["No collection configured yet.\n\n" + _setup_text(cfg)]
+    frames = "none" if frames == "none" else "sheet"  # "all" x many videos would be too heavy
     done = state.load_done()
     refs, errors = [], {}
     for p, url in cfg.collections.items():
@@ -289,20 +303,22 @@ async def digest(ctx: Context, limit: int = 5, platform: str = "all") -> str:
     total_new = len(refs)
     refs = refs[:max(1, limit)]
 
-    blocks = []
-    progress = _progress_fn(ctx, len(refs) * 5)
-    for r in refs:
-        try:
-            result = await anyio.to_thread.run_sync(media.process, cfg, r, progress)
-            blocks.append(media.describe(result, frames="none"))
-        except Exception as exc:
-            blocks.append(f"# {r.key}\nLink: {r.url}\nCould not process: {exc}")
     head = [f"{total_new} new video(s); showing {len(refs)}."
             + (f" Call digest again with a bigger limit, or mark these done, to see the rest."
                if total_new > len(refs) else "")]
     if errors:
         head += [f"{p}: {e}" for p, e in errors.items()]
-    return "\n".join(head) + "\n\n" + "\n\n---\n\n".join(blocks)
+    content: list = ["\n".join(head)]
+    progress = _progress_fn(ctx, len(refs) * 5)
+    for i, r in enumerate(refs, 1):
+        try:
+            result = await anyio.to_thread.run_sync(media.process, cfg, r, progress)
+            parts = _video_content(result, frames)
+            parts[0] = f"--- Video {i} of {len(refs)} ---\n" + parts[0]
+            content += parts
+        except Exception as exc:
+            content.append(f"--- Video {i} of {len(refs)} ---\n# {r.key}\nLink: {r.url}\nCould not process: {exc}")
+    return content
 
 
 @mcp.tool()

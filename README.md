@@ -9,12 +9,17 @@ Later, in Claude Desktop or Claude Code, you say:
 
 > check my claude collection
 
-and Claude gets every new video as **a timestamped transcript, the caption, the top comments and any
-links**, plus the frames when the visuals matter. It's ready to summarise, compare, turn into notes, steal
-the hook from, whatever you need.
+and Claude gets each one **as if you had handed it the video**:
+- **what it shows:** a contact sheet with a frame every few seconds, so it sees the screen, the
+  on-screen text, and the game or the recipe;
+- **what it says:** a timestamped transcript;
+- **what's around it:** the caption, the top comments, and any links.
 
-It's built to go easy on your Claude usage. It sends **text first**, and when Claude needs to see the video,
-all the frames arrive as **one contact-sheet image** instead of 16 separate ones.
+Photo posts and carousels work too: Claude sees every picture. Then it's ready to summarise, compare,
+turn into notes, steal the hook from, whatever you need.
+
+It goes easy on your Claude usage: a video's frames arrive as **one contact-sheet image**, not 16
+separate ones.
 
 No more screen-recording, downloading, and dragging files around.
 
@@ -26,14 +31,11 @@ then drag it onto the Claude window ([details](#install)).
 ```mermaid
 flowchart LR
     A["📱 Save video<br/>→ collection 'claude'"] --> B["💬 'check my claude collection'"]
-    B --> C["digest: transcripts,<br/>captions, comments, links"]
-    C --> D{"Visuals<br/>matter?"}
-    D -- no --> F["Claude answers"]
-    D -- yes --> E["get_video:<br/>1 contact sheet"]
-    E --> F
+    B --> C["digest, for each video:<br/>1 contact sheet + transcript<br/>+ caption, comments, links"]
+    C --> F["Claude answers<br/>about what it saw and heard"]
 ```
 
-**1. On your phone:** tap *Save → `claude`* on any TikTok or Reel. That's all you do there.
+**1. On your phone:** tap *Save → `claude`* on any TikTok, Reel or photo post. That's all you do there.
 
 **2. In Claude, once:**
 
@@ -51,10 +53,10 @@ flowchart LR
 >    the creator posted the GitHub link in a reply, so you don't need to comment "tools".
 > 2. …
 
-**What Claude receives for each video** (text first; frames only when it needs them):
+**What Claude receives for each video:** this text, plus one contact-sheet image of the video.
 
 ```markdown
-# Tiktok video by @example.creator
+# TikTok video by @example.creator
 Link: https://www.tiktok.com/@example.creator/video/7700000000000000000
 Duration: 00:42  |  Language: en  |  Likes: 18200  |  Views: 240000
 
@@ -73,10 +75,14 @@ The creator asks viewers to comment "tools" to receive the resource, so it is mo
 
 ## Top comments
 - @example.creator (CREATOR) replying to @viewer1 [212 likes]: the third one is github.com/example/short-maker
+
+## What it shows: the image below is the video (14 frames, 4 per row, read left to right, top to bottom)
+#1 00:00, #2 00:03, #3 00:06, …
 ```
 
-When Claude needs to *see* a video, it gets **one contact-sheet image** with all its frames tiled
-(one every few seconds), not 16 separate images.
+The contact sheet is what makes videos with no speech readable: a silent slideshow of tips, a game
+clip, a design before-and-after. Need more detail on one video? `get_video(url, frames="all")` sends
+every frame on its own.
 
 *Example creators and videos are made up; the output format is exactly what the tool returns.*
 **[Full walkthrough → DEMO.md](DEMO.md)**
@@ -92,13 +98,13 @@ Claude  ──MCP──►  saved-to-claude (runs on your computer)
                     3. extracts frames + contact sheet (ffmpeg, bundled)
                     4. transcribes the audio offline   (faster-whisper, guided by the caption)
                     5. reads top comments + links      (the creator's replies first)
-                    6. hands text (+ images on demand) to Claude
+                    6. hands Claude the text + one contact sheet per post
 ```
 
 | Platform  | Collections | Single links | Status |
 |-----------|-------------|--------------|--------|
-| TikTok    | ✅ Favorites → Collections | ✅ | tested |
-| Instagram | ✅ Saved → Collections     | ✅ | tested (video posts and reels) |
+| TikTok    | ✅ Favorites → Collections | ✅ | tested (videos and photo posts) |
+| Instagram | ✅ Saved → Collections     | ✅ | tested (reels, videos, photo posts and carousels) |
 | Facebook  | ❌ | ❌ | planned |
 
 ## Install
@@ -178,7 +184,7 @@ Tools exposed to Claude:
 
 | Tool | What it does |
 |------|--------------|
-| `digest(limit)` | Processes the newest videos and returns **text only**: caption, transcript, top comments, links. The cheap way through a collection. |
+| `digest(limit)` | Goes through the newest posts: for each, one contact sheet plus caption, transcript, top comments and links. `frames="none"` makes it a text-only quick list. |
 | `get_video(url, frames)` | One video in full. `frames="sheet"` (default) sends one contact-sheet image, `"all"` sends every frame, `"none"` sends text only. `refresh=true` reprocesses it. Cached. |
 | `check_collection` | Lists videos in your collection(s) not handed to Claude yet, without processing them |
 | `mark_done(keys)` | Stops a video from showing up again |
@@ -244,10 +250,10 @@ look at them. It is meant for **personal study and analysis**.
 
 ## Roadmap
 
-- [x] Text first, frames on demand, contact sheet (v0.2)
+- [x] Contact sheet instead of separate frames (v0.2)
 - [x] Caption-guided transcription, so names like "Claude" are spelled right (v0.2)
 - [x] Top comments, creator replies, links, and "comment X to get it" detection (v0.2)
-- [ ] Photo carousels and TikTok photo posts
+- [x] Claude sees every post by default (one contact sheet each), photo posts and carousels included (v0.2.2)
 - [ ] `search_videos` across everything already processed
 - [ ] Per-collection instructions (`claude-recipes` → recipe card)
 - [x] One-click Claude Desktop extension (.mcpb) and guided setup (v0.2.1)
