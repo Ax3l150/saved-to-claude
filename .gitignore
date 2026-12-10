@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.egg-info/
+dist/
+build/
+# never commit login cookies or downloaded media
+cookies.txt
+*.cookies
+videos/
+browser-profile/

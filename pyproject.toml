@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "saved-to-claude"
+version = "0.1.0"
+description = "MCP server: save TikTok / Instagram videos to a 'claude' collection, then open them in a Claude session as frames + transcript."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+keywords = ["mcp", "claude", "tiktok", "instagram", "yt-dlp", "whisper"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  "mcp>=2.0",
+  "yt-dlp[default,curl-cffi]>=2025.1.1",
+  "playwright>=1.40",
+  "gallery-dl>=1.28",
+  "faster-whisper>=1.0",
+  "imageio-ffmpeg>=0.5",
+  "anyio>=4",
+]
+
+[project.scripts]
+saved-to-claude = "saved_to_claude.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/saved_to_claude"]
