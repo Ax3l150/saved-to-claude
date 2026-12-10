@@ -16,6 +16,8 @@ all the frames arrive as **one contact-sheet image** instead of 16 separate ones
 
 No more screen-recording, downloading, and dragging files around.
 
+**[See what a session looks like → DEMO.md](DEMO.md)**
+
 ```
 Phone: Save video → collection "claude"
                           │

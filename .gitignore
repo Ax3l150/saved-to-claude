@@ -8,3 +8,5 @@ cookies.txt
 *.cookies
 videos/
 browser-profile/
+# launch drafts stay local
+marketing/
