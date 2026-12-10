@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>saved-to-claude demo</title>
+<!--
+  Source of docs/demo.gif. Every frame is drawn by render(t) from the time t (seconds),
+  so the capture script can step through time exactly: docs/demo/capture.py.
+  All creators and videos shown are made up.
+-->
+<style>
+  :root {
+    --bg: #FAF7F2; --ink: #1F1B16; --muted: #6B6258; --line: #E7DFD4;
+    --accent: #C2410C; --accent-soft: #FDEBDD; --card: #FFFFFF; --ok: #15803D;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 960px; height: 540px; overflow: hidden; background: var(--bg);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+  .step { position: absolute; top: 26px; left: 0; right: 0; text-align: center;
+    font-size: 24px; font-weight: 700; letter-spacing: -0.2px; }
+  .step b { color: var(--accent); }
+
+  /* scene 1: phone */
+  .phone { position: absolute; left: 50%; top: 76px; width: 236px; height: 440px; margin-left: -118px;
+    background: #111; border-radius: 34px; padding: 10px; box-shadow: 0 18px 40px rgba(0,0,0,.18); }
+  .screen { position: relative; width: 100%; height: 100%; border-radius: 26px; overflow: hidden;
+    background: linear-gradient(160deg, #3B2F6B, #0E7490 55%, #F59E0B); }
+  .vid-title { position: absolute; left: 14px; right: 54px; bottom: 26px; color: #fff; font-size: 13px;
+    line-height: 1.35; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  .vid-title b { display: block; font-size: 12px; opacity: .9; margin-bottom: 4px; }
+  .play { position: absolute; left: 50%; top: 40%; width: 56px; height: 56px; margin: -28px; border-radius: 50%;
+    background: rgba(255,255,255,.25); }
+  .play::after { content: ""; position: absolute; left: 22px; top: 16px; border-left: 18px solid #fff;
+    border-top: 12px solid transparent; border-bottom: 12px solid transparent; }
+  .rail { position: absolute; right: 10px; bottom: 90px; display: flex; flex-direction: column; gap: 16px; }
+  .rail i { display: block; width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.28); }
+  .rail i.save { background: #fff; position: relative; }
+  .rail i.save::after { content: ""; position: absolute; left: 10px; top: 7px; width: 12px; height: 16px;
+    background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 18px 18px 0 0;
+    padding: 14px 14px 18px; transform: translateY(100%); }
+  .sheet h4 { font-size: 13px; margin-bottom: 10px; color: var(--muted); font-weight: 600; }
+  .coll { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; font-size: 14px;
+    font-weight: 600; }
+  .coll span { width: 30px; height: 30px; border-radius: 8px; background: var(--line); }
+  .coll.claude span { background: var(--accent); }
+  .coll.hl { background: var(--accent-soft); }
+  .coll .tick { margin-left: auto; color: var(--ok); font-size: 18px; opacity: 0; }
+  .toast { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); background: rgba(17,17,17,.85);
+    color: #fff; font-size: 12px; padding: 7px 12px; border-radius: 20px; white-space: nowrap; opacity: 0; }
+  .side-note { position: absolute; top: 230px; width: 250px; font-size: 16px; color: var(--muted); line-height: 1.45; }
+  .side-note.l { left: 70px; text-align: right; } .side-note.r { right: 70px; }
+
+  /* scene 2: chat */
+  .win { position: absolute; left: 110px; right: 110px; top: 76px; bottom: 26px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.06); overflow: hidden; }
+  .win-bar { height: 34px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px;
+    padding: 0 14px; font-size: 12px; color: var(--muted); }
+  .win-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+  .win-bar em { margin-left: 8px; font-style: normal; }
+  .chat { padding: 18px 26px; display: flex; flex-direction: column; gap: 12px; }
+  .user { align-self: flex-end; background: var(--accent-soft); border-radius: 14px; padding: 10px 14px; font-size: 16px;
+    min-height: 42px; }
+  .caret { display: inline-block; width: 2px; height: 18px; background: var(--ink); vertical-align: -3px; margin-left: 1px; }
+  .tool { align-self: flex-start; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; opacity: 0; }
+  .tool code { color: var(--ink); font-family: Consolas, monospace; font-size: 13px; }
+  .spin { width: 13px; height: 13px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; }
+  .done { color: var(--ok); font-weight: 700; }
+  .answer { font-size: 15px; line-height: 1.5; }
+  .answer p { opacity: 0; margin-bottom: 7px; }
+  .answer .hint { background: #FFF7ED; border-left: 3px solid var(--accent); padding: 6px 10px; border-radius: 4px;
+    font-size: 14px; }
+  .answer code { font-family: Consolas, monospace; font-size: 13.5px; background: #F3EFE9; padding: 1px 5px; border-radius: 4px; }
+
+  /* scene 3: contact sheet */
+  .sheet-wrap { position: absolute; left: 50%; top: 82px; margin-left: -330px; width: 660px; display: flex; gap: 34px;
+    align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(4, 62px); gap: 5px; padding: 8px; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.07); }
+  .grid i { width: 62px; height: 104px; border-radius: 4px; opacity: 0; transform: scale(.6); }
+  .vs { font-size: 15px; color: var(--muted); line-height: 1.6; }
+  .vs .big { font-size: 46px; font-weight: 800; color: var(--accent); line-height: 1; }
+  .vs .strike { text-decoration: line-through; color: #A8A29E; }
+
+  /* scene 4: end card */
+  .end { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; }
+  .end img { width: 104px; height: 104px; }
+  .end h1 { font-size: 40px; letter-spacing: -0.5px; }
+  .end .tag { font-size: 20px; color: var(--muted); }
+  .end .pills { display: flex; gap: 10px; margin-top: 4px; }
+  .end .pills span { border: 1px solid var(--line); background: #fff; border-radius: 20px; padding: 6px 14px; font-size: 14px; }
+  .end .url { margin-top: 10px; font-size: 18px; font-weight: 700; color: var(--accent); font-family: Consolas, monospace; }
+  .foot { position: absolute; bottom: 8px; right: 14px; font-size: 11px; color: #A8A29E; }
+</style>
+</head>
+<body>
+
+<!-- 1. save on the phone -->
+<section class="scene" id="s1">
+  <div class="step"><b>1.</b> Save any video to your “claude” collection</div>
+  <div class="side-note l">See something worth<br>coming back to?</div>
+  <div class="phone"><div class="screen">
+    <div class="toast" id="toast">✓ Saved to claude</div>
+    <div class="play"></div>
+    <div class="rail"><i></i><i></i><i class="save"></i><i></i></div>
+    <div class="vid-title"><b>@example.creator</b>3 free tools that replaced my video editor 🤯 comment “tools” for the list</div>
+    <div class="sheet" id="sheet">
+      <h4>Save to collection</h4>
+      <div class="coll"><span></span>All saved</div>
+      <div class="coll"><span></span>recipes</div>
+      <div class="coll claude" id="coll"><span></span>claude<b class="tick" id="tick">✓</b></div>
+    </div>
+  </div></div>
+  <div class="side-note r">…tap Save, pick <b>claude</b>.<br>That's all you do on the phone.</div>
+</section>
+
+<!-- 2. ask Claude -->
+<section class="scene" id="s2">
+  <div class="step"><b>2.</b> Later, just ask Claude</div>
+  <div class="win">
+    <div class="win-bar"><i></i><i></i><i></i><em>Claude Desktop · saved-to-claude extension</em></div>
+    <div class="chat">
+      <div class="user"><span id="typed"></span><span class="caret" id="caret"></span></div>
+      <div class="tool" id="tool"><span class="spin" id="spin"></span><span>saved-to-claude › <code>digest</code></span><span id="toolmsg">reading 3 new videos…</span></div>
+      <div class="answer">
+        <p id="a1">You have <b>3 new videos</b>. Here's what's in them:</p>
+        <p id="a2"><b>1. Editing tools</b>: the one that turns long videos into shorts is open source. The creator posted the link in a reply: <code>github.com/example/short-maker</code></p>
+        <p id="a3"><b>2. 10-minute pasta</b>: 6 ingredients. Want a shopping list?</p>
+        <p id="a4"><b>3. Landing pages</b>: “one headline, one button, no sliders.”</p>
+        <p id="a5" class="hint">#1 says “comment <i>tools</i>” to get the list. You don't need to; the link is above.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. contact sheet -->
+<section class="scene" id="s3">
+  <div class="step"><b>3.</b> Need the visuals? One image, not sixteen</div>
+  <div class="sheet-wrap">
+    <div class="grid" id="grid"></div>
+    <div class="vs">
+      <div><code>get_video</code> tiles every frame<br>into one contact sheet:</div>
+      <div style="margin-top:14px"><span class="strike">16 images</span></div>
+      <div class="big">1 image</div>
+      <div style="margin-top:14px">Claude reads the on-screen text<br>and UI from it, using a fraction<br>of your usage.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. end card -->
+<section class="scene" id="s4">
+  <div class="end">
+    <img src="../../icon.png" alt="">
+    <h1>saved-to-claude</h1>
+    <div class="tag">Your saved videos, finally useful.</div>
+    <div class="pills"><span>TikTok + Instagram</span><span>Free &amp; open source</span><span>One-click install</span></div>
+    <div class="url">github.com/Ax3l150/saved-to-claude</div>
+  </div>
+</section>
+
+<div class="foot">Illustration · example videos are made up</div>
+
+<script>
+const DURATION = 24;
+const SCENES = [["s1", 0, 5.2], ["s2", 5.2, 15.6], ["s3", 15.6, 20.0], ["s4", 20.0, DURATION + 1]];
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ramp = (t, start, len = 0.35) => clamp((t - start) / len);
+const ease = x => 1 - Math.pow(1 - x, 3);
+const $ = id => document.getElementById(id);
+
+// contact-sheet tiles: made-up "frames" in a few related colours
+const COLORS = ["#3B2F6B", "#0E7490", "#F59E0B", "#7C3AED", "#0F766E", "#DB2777", "#2563EB", "#EA580C"];
+for (let i = 0; i < 16; i++) {
+  const el = document.createElement("i");
+  const a = COLORS[i % 8], b = COLORS[(i + 3) % 8];
+  // gradient "scene" + a white caption bar, so each tile reads as a video frame
+  el.style.background = `linear-gradient(#fff, #fff) center 78% / 70% 6px no-repeat,
+                         linear-gradient(#fff, #fff) center 86% / 50% 6px no-repeat,
+                         linear-gradient(${150 + i * 9}deg, ${a}, ${b})`;
+  $("grid").appendChild(el);
+}
+
+function render(t) {
+  for (const [id, a, b] of SCENES) {
+    const fadeIn = a === 0 ? 1 : ramp(t, a, 0.4), fadeOut = 1 - ramp(t, b - 0.4, 0.4);
+    $(id).style.opacity = (t >= a - 0.01 && t < b + 0.01) ? Math.min(fadeIn, fadeOut) : 0;
+  }
+  // scene 1
+  $("sheet").style.transform = `translateY(${(1 - ease(ramp(t, 1.2, 0.5))) * 100}%)`;
+  const hl = t > 2.4;
+  $("coll").classList.toggle("hl", hl);
+  $("tick").style.opacity = ramp(t, 2.9, 0.2);
+  $("toast").style.opacity = ramp(t, 3.4, 0.25) * (1 - ramp(t, 4.7, 0.3));
+  if (t > 3.4) $("sheet").style.transform = `translateY(${ease(ramp(t, 3.4, 0.4)) * 100}%)`;
+
+  // scene 2
+  const msg = "check my claude collection";
+  const n = Math.floor(clamp((t - 6.0) / 1.8) * msg.length);
+  $("typed").textContent = msg.slice(0, n);
+  $("caret").style.opacity = (t < 8.2 && Math.floor(t * 2.5) % 2 === 0) ? 1 : 0;
+  $("tool").style.opacity = ramp(t, 8.4, 0.3);
+  const toolDone = t > 10.0;
+  $("spin").style.transform = `rotate(${t * 720}deg)`;
+  $("spin").style.display = toolDone ? "none" : "";
+  $("toolmsg").innerHTML = toolDone ? '<span class="done">✓</span> 3 videos: transcripts, comments, links'
+                                    : "reading 3 new videos…";
+  ["a1", "a2", "a3", "a4", "a5"].forEach((id, i) => {
+    const o = ease(ramp(t, 10.4 + i * 0.85, 0.4));
+    $(id).style.opacity = o;
+    $(id).style.transform = `translateY(${(1 - o) * 6}px)`;
+  });
+
+  // scene 3
+  [...$("grid").children].forEach((el, i) => {
+    const o = ease(ramp(t, 16.2 + i * 0.09, 0.3));
+    el.style.opacity = o;
+    el.style.transform = `scale(${0.6 + 0.4 * o})`;
+  });
+}
+window.render = render;
+window.DURATION = DURATION;
+
+// live preview when opened normally (the capture script drives render() itself)
+if (!location.search.includes("capture")) {
+  const t0 = performance.now();
+  (function loop() { render(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); })();
+} else {
+  render(0);
+}
+</script>
+</body>
+</html>

@@ -2,6 +2,8 @@
 
 **Save a video on your phone. Open it in Claude.**
 
+![saved-to-claude demo: save a video to the "claude" collection, ask Claude, get what's in it](docs/demo.gif)
+
 You scroll TikTok or Instagram, see something worth thinking about, and tap *Save → "claude"*.
 Later, in Claude Desktop or Claude Code, you say:
 
@@ -249,7 +251,8 @@ look at them. It is meant for **personal study and analysis**.
 - [ ] `search_videos` across everything already processed
 - [ ] Per-collection instructions (`claude-recipes` → recipe card)
 - [x] One-click Claude Desktop extension (.mcpb) and guided setup (v0.2.1)
-- [ ] Demo GIF in this README
+- [x] Demo GIF in this README (source: `docs/demo/demo.html`, rebuild with `python docs/demo/capture.py`)
+- [ ] A real screen recording to go with it
 - [ ] Facebook saved collections
 - [ ] Optionally un-save a video from the collection once processed
 - [ ] Scene-change frame selection, instead of a fixed interval
